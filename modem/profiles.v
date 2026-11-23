@@ -13,6 +13,8 @@ pub:
 	description    string
 	ipv4           []string
 	ipv6           []string
+	doh_url        string
+	dot_host       string
 	guide_url      string
 	blocks_adult   bool
 	blocks_malware bool
@@ -29,6 +31,8 @@ pub fn opendns_familyshield_profile() DnsProfile {
 		description:    'Filtrado automático preconfigurado de contenido para adultos, phishing y sitios maliciosos (sin cuenta requerida).'
 		ipv4:           ['208.67.222.123', '208.67.220.123']
 		ipv6:           ['2620:119:35::123', '2620:119:53::123']
+		doh_url:        'https://doh.familyshield.opendns.com/dns-query'
+		dot_host:       'familyshield.opendns.com'
 		guide_url:      'https://www.opendns.com/setupguide/#familyshield'
 		blocks_adult:   true
 		blocks_malware: true
@@ -62,6 +66,8 @@ pub fn builtin_profiles() []DnsProfile {
 			description:    'Bloquea malware y contenido para adultos vía Cloudflare for Families.'
 			ipv4:           ['1.1.1.3', '1.0.0.3']
 			ipv6:           ['2606:4700:4700::1113', '2606:4700:4700::1003']
+			doh_url:        'https://family.cloudflare-dns.com/dns-query'
+			dot_host:       'family.cloudflare-dns.com'
 			guide_url:      'https://developers.cloudflare.com/1.1.1.1/setup/'
 			blocks_adult:   true
 			blocks_malware: true
@@ -79,6 +85,8 @@ pub fn builtin_profiles() []DnsProfile {
 			description:    'Bloquea anuncios, rastreadores y contenido para adultos.'
 			ipv4:           ['94.140.14.15', '94.140.15.16']
 			ipv6:           ['2a10:50c0::bad1:ff', '2a10:50c0::bad2:ff']
+			doh_url:        'https://family.adguard-dns.com/dns-query'
+			dot_host:       'family.adguard-dns.com'
 			guide_url:      'https://adguard-dns.io/en/public-dns.html'
 			blocks_adult:   true
 			blocks_malware: true
@@ -91,6 +99,8 @@ pub fn builtin_profiles() []DnsProfile {
 			description:    'Bloquea contenido para adultos, proxies/VPNs y activa SafeSearch.'
 			ipv4:           ['185.228.168.168', '185.228.169.168']
 			ipv6:           ['2a0d:2a00:1::', '2a0d:2a00:2::']
+			doh_url:        'https://doh.cleanbrowsing.org/doh/family-filter/'
+			dot_host:       'family-filter-dns.cleanbrowsing.org'
 			guide_url:      'https://cleanbrowsing.org/filters/'
 			blocks_adult:   true
 			blocks_malware: true

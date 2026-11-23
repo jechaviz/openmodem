@@ -35,12 +35,16 @@ pub:
 	ipv4_direct_ok            bool
 	ipv4_debug_txt_valid      bool
 	ipv6_direct_ok            bool
+	doh_direct_ok             bool
+	doh_adult_filter_ok       bool
 	adult_filter_direct_ok    bool
 	phishing_filter_direct_ok bool
 	system_protected_adult    bool
 	system_protected_phishing bool
 	ipv6_leak_detected        bool
 	fully_protected           bool
+	captive_portal            CaptivePortalStatus
+	recommended_transport     TransportSelection
 	system_control_ips        []string
 	system_adult_ips          []string
 	system_phishing_ips       []string
@@ -224,14 +228,19 @@ pub fn audit_dns(profile DnsProfile, snap_opt ?NetworkSnapshot, timeout_ms int) 
 	mut ipv4_direct_ok := false
 	mut ipv4_debug_valid := false
 	mut ipv6_direct_ok := false
+	mut doh_direct_ok := false
+	mut doh_adult_ok := false
 	mut adult_direct_ok := false
 	mut phishing_direct_ok := false
+
+	mut ctrl := new_transport_controller(profile)
 
 	if profile.ipv4.len > 0 {
 		srv4 := profile.ipv4[0]
 		p4_ip := query_dns(srv4, 'myip.opendns.com', dns_qtype_a, timeout_ms)
 		probes << p4_ip
 		ipv4_direct_ok = p4_ip.ok && p4_ip.answers.len > 0
+		ctrl.record_outcome(.udp_ipv4, ipv4_direct_ok, p4_ip.latency_ms)
 
 		// Anti-hijack TXT falsification probe (Pearce et al., USENIX)
 		p4_dbg := query_dns(srv4, 'debug.opendns.com', dns_qtype_txt, timeout_ms)
@@ -245,6 +254,9 @@ pub fn audit_dns(profile DnsProfile, snap_opt ?NetworkSnapshot, timeout_ms int) 
 			}
 		} else {
 			ipv4_debug_valid = ipv4_direct_ok
+		}
+		if ipv4_direct_ok && !ipv4_debug_valid {
+			ctrl.mark_hijacked(.udp_ipv4)
 		}
 
 		for td in profile.test_domains {
@@ -264,11 +276,28 @@ pub fn audit_dns(profile DnsProfile, snap_opt ?NetworkSnapshot, timeout_ms int) 
 		p6_ip := query_dns(srv6, 'myip.opendns.com', dns_qtype_aaaa, timeout_ms)
 		probes << p6_ip
 		ipv6_direct_ok = p6_ip.ok && p6_ip.answers.len > 0
+		ctrl.record_outcome(.udp_ipv6, ipv6_direct_ok, p6_ip.latency_ms)
 		if profile.test_domains.len > 0 {
 			p6_blk := query_dns(srv6, profile.test_domains[0].domain, dns_qtype_aaaa, timeout_ms)
 			probes << p6_blk
 		}
 	}
+
+	if profile.doh_url != '' {
+		target_dom := if profile.test_domains.len > 0 {
+			profile.test_domains[0].domain
+		} else {
+			'opendns.com'
+		}
+		pdoh := query_doh(profile.doh_url, target_dom, dns_qtype_a, timeout_ms)
+		probes << pdoh
+		doh_direct_ok = pdoh.ok && pdoh.answers.len > 0
+		doh_adult_ok = doh_direct_ok && is_block_hit(pdoh.answers, profile.block_ips)
+		ctrl.record_outcome(.doh_https, doh_direct_ok, pdoh.latency_ms)
+	}
+
+	captive := detect_captive_portal(timeout_ms)
+	rec_transport := ctrl.select_best()
 
 	// Probe local modem DNS relay directly (gateway:53) to eliminate OS-cache blind spots
 	mut gw_checked := false
@@ -355,12 +384,16 @@ pub fn audit_dns(profile DnsProfile, snap_opt ?NetworkSnapshot, timeout_ms int) 
 		ipv4_direct_ok:            ipv4_direct_ok
 		ipv4_debug_txt_valid:      ipv4_debug_valid
 		ipv6_direct_ok:            ipv6_direct_ok
+		doh_direct_ok:             doh_direct_ok
+		doh_adult_filter_ok:       doh_adult_ok
 		adult_filter_direct_ok:    adult_direct_ok
 		phishing_filter_direct_ok: phishing_direct_ok
 		system_protected_adult:    sys_adult_blocked
 		system_protected_phishing: sys_phish_blocked
 		ipv6_leak_detected:        ipv6_leak
 		fully_protected:           fully
+		captive_portal:            captive
+		recommended_transport:     rec_transport
 		system_control_ips:        sys_control_ips
 		system_adult_ips:          sys_adult_ips
 		system_phishing_ips:       sys_phish_ips

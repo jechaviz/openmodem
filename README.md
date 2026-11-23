@@ -54,10 +54,13 @@ También puedes pasar servidores personalizados con `--dns4 <IP> --dns6 <IP>`.
 Requiere **V 0.5+** y las librerías locales de `v_projects\lib` accesibles vía `~/.vmodules` (o `VMODULES`).
 
 ```sh
-# 1. Auditar tu red actual (DNS IPv4/IPv6, fuga IPv6, relay del módem y alcance directo a FamilyShield)
+# 1. Auditar tu red actual (DNS IPv4/IPv6, DoH cifrado, portal cautivo, fuga IPv6 y relay del módem)
 v run ./cmd/openmodem check
 
-# 2. Detectar y clasificar tu módem automáticamente (pasivo, sin credenciales)
+# 2. Proxy DNS local sin contraseña del módem ni llamadas al ISP (DoH/UDP53 adaptativo + caché en memoria)
+v run ./cmd/openmodem proxy --listen 127.0.0.1:5353 --mode auto
+
+# 3. Detectar y clasificar tu módem automáticamente (pasivo, sin credenciales)
 v run ./cmd/openmodem discover
 
 # 3. Inspeccionar campos DNS editables tras autenticar (contraseña por env o prompt interactivo)

@@ -231,77 +231,61 @@ fn format_udp_target(server string, port int) string {
 	return '${clean}:${port}'
 }
 
-pub fn query_dns(server string, domain string, qtype u16, timeout_ms int) DnsQueryResult {
-	qname := qtype_name(qtype)
+// query_udp_raw sends a raw RFC 1035 wire query over UDP IPv4/IPv6 and returns raw response bytes + ms.
+pub fn query_udp_raw(server string, query_wire []u8, timeout_ms int) !([]u8, f64) {
 	sw := time.new_stopwatch()
-	txid := u16(rand.u32() & 0xffff)
-	pkt := build_dns_query(domain, qtype, txid) or {
-		return DnsQueryResult{
-			server:     server
-			domain:     domain
-			qtype:      qname
-			ok:         false
-			rcode:      -1
-			latency_ms: f64(sw.elapsed().microseconds()) / 1000.0
-			error_msg:  err.msg()
-		}
-	}
-
 	target := format_udp_target(server, 53)
-	mut conn := net.dial_udp(target) or {
-		return DnsQueryResult{
-			server:     server
-			domain:     domain
-			qtype:      qname
-			ok:         false
-			rcode:      -1
-			latency_ms: f64(sw.elapsed().microseconds()) / 1000.0
-			error_msg:  err.msg()
-		}
-	}
+	mut conn := net.dial_udp(target)!
 	defer {
 		conn.close() or {}
 	}
 	dur := i64(timeout_ms) * time.millisecond
 	conn.set_read_timeout(dur)
 	conn.set_write_timeout(dur)
-
-	conn.write(pkt) or {
-		return DnsQueryResult{
-			server:     server
-			domain:     domain
-			qtype:      qname
-			ok:         false
-			rcode:      -1
-			latency_ms: f64(sw.elapsed().microseconds()) / 1000.0
-			error_msg:  err.msg()
-		}
-	}
-
+	conn.write(query_wire)!
 	mut buf := []u8{len: 4096}
-	n, _ := conn.read(mut buf) or {
-		return DnsQueryResult{
-			server:     server
-			domain:     domain
-			qtype:      qname
-			ok:         false
-			rcode:      -1
-			latency_ms: f64(sw.elapsed().microseconds()) / 1000.0
-			error_msg:  err.msg()
-		}
-	}
-	rcode, answers := parse_dns_response(buf[..n], txid) or {
-		return DnsQueryResult{
-			server:     server
-			domain:     domain
-			qtype:      qname
-			ok:         false
-			rcode:      -1
-			latency_ms: f64(sw.elapsed().microseconds()) / 1000.0
-			error_msg:  err.msg()
-		}
+	n, _ := conn.read(mut buf)!
+	if n < 12 {
+		return error('Respuesta UDP DNS truncada (< 12 bytes)')
 	}
 	ms := f64(int(f64(sw.elapsed().microseconds()) / 10.0)) / 100.0
+	return buf[..n].clone(), ms
+}
+
+pub fn query_dns(server string, domain string, qtype u16, timeout_ms int) DnsQueryResult {
+	qname := qtype_name(qtype)
+	txid := u16(rand.u32() & 0xffff)
+	pkt := build_dns_query(domain, qtype, txid) or {
+		return DnsQueryResult{
+			server:    server
+			domain:    domain
+			qtype:     qname
+			ok:        false
+			rcode:     -1
+			error_msg: err.msg()
+		}
+	}
+	raw, ms := query_udp_raw(server, pkt, timeout_ms) or {
+		return DnsQueryResult{
+			server:    server
+			domain:    domain
+			qtype:     qname
+			ok:        false
+			rcode:     -1
+			error_msg: err.msg()
+		}
+	}
+	rcode, answers := parse_dns_response(raw, txid) or {
+		return DnsQueryResult{
+			server:     server
+			domain:     domain
+			qtype:      qname
+			ok:         false
+			rcode:      -1
+			latency_ms: ms
+			error_msg:  err.msg()
+		}
+	}
 	return DnsQueryResult{
 		server:     server
 		domain:     domain

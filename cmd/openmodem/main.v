@@ -6,7 +6,7 @@ import os
 import vcli
 
 fn print_help() {
-	println('OpenModem 0.1.0 — Automatización y auditoría DNS familiar (OpenDNS FamilyShield) en Vlang')
+	println('OpenModem 0.2.0 — Automatización y auditoría DNS familiar (OpenDNS FamilyShield) en Vlang')
 	println('')
 	println('Uso:')
 	println('  openmodem <comando> [opciones]')
@@ -14,7 +14,9 @@ fn print_help() {
 	println('Comandos:')
 	println('  profiles                                Lista perfiles DNS (default: opendns-familyshield)')
 	println('  drivers                                 Lista drivers de módem registrados')
-	println('  check [--profile ID] [--json]           Auditoría causal DNS dual-stack, fuga IPv6 y proxy ISP')
+	println('  protect [--apply] [--proxy]             Modo 1-paso a prueba de fallos (sin contraseña ni soporte ISP)')
+	println('  check [--profile ID] [--json]           Auditoría causal DNS dual-stack, DoH, portal cautivo y fuga IPv6')
+	println('  proxy [--listen IP:PORT] [--mode auto]  Proxy DNS local (DoH/UDP53 + caché) sin contraseña del módem')
 	println('  discover [--gateway IP] [--json]        Detecta y clasifica el módem (Bayes + EIG)')
 	println('  inspect [--gateway IP] [--driver ID]    Inspecciona DNS y editabilidad tras autenticar')
 	println('  apply [--profile ID] [--apply]          Simula (--dry-run default) o aplica DNS en el módem')
@@ -60,6 +62,9 @@ fn cmd_profiles(as_json bool) {
 		println('- ${p.id}${tag}: ${p.name}')
 		println('  IPv4 : ${p.ipv4.join(', ')}')
 		println('  IPv6 : ${p.ipv6.join(', ')}')
+		if p.doh_url != '' {
+			println('  DoH  : ${p.doh_url} | DoT: ${p.dot_host}')
+		}
 		println('  Guía : ${p.guide_url}')
 	}
 }
@@ -97,6 +102,9 @@ fn cmd_check(args []string, as_json bool) ! {
 	println('Veredicto               : ${report.causal_matrix.verdict}')
 	println('Directo IPv4 OK         : ${report.ipv4_direct_ok} (debug TXT anti-hijack: ${report.ipv4_debug_txt_valid})')
 	println('Directo IPv6 OK         : ${report.ipv6_direct_ok}')
+	println('DoH cifrado OK          : ${report.doh_direct_ok} (filtro adulto DoH: ${report.doh_adult_filter_ok})')
+	println('Portal cautivo          : ${report.captive_portal.state} (HTTP ${report.captive_portal.http_status})')
+	println('Transporte Tier-4 ópt.  : ${report.recommended_transport.selected_kind} -> ${report.recommended_transport.endpoint} (score=${report.recommended_transport.score})')
 	println('Filtro adulto directo   : ${report.adult_filter_direct_ok} | Phishing directo: ${report.phishing_filter_direct_ok}')
 	println('Δ filtro selectivo adul.: ${report.causal_matrix.delta_selective_adult_filter} (control opendns.com OK: ${report.causal_matrix.control_domain_ok})')
 	println('Proxy transparente ISP  : ${report.causal_matrix.transparent_proxy_suspected}')
@@ -309,6 +317,74 @@ fn cmd_recon(args []string, as_json bool) ! {
 	return error('Subcomando recon desconocido. Usa `recon capture` o `recon diff-backup <A> <B>`.')
 }
 
+fn cmd_protect(args []string, as_json bool) ! {
+	prof := resolve_profile_from_flags(args)!
+	timeout_ms := vcli.flag_int(args, '--timeout-ms', 3000)
+	do_apply := vcli.has_flag(args, '--apply')
+	use_proxy := vcli.has_flag(args, '--proxy')
+
+	report := modem.audit_dns(prof, none, timeout_ms)
+	if report.fully_protected {
+		if as_json {
+			println(json2.encode(report, prettify: true))
+		} else {
+			println('[OK] Red ya protegida dual-stack con ${prof.name} (veredicto=${report.causal_matrix.verdict}).')
+		}
+		return
+	}
+	if report.captive_portal.state == 'captive_portal_required' {
+		println('[PORTAL CAUTIVO] Completa primero el inicio de sesión Wi-Fi (${report.captive_portal.portal_url}) y vuelve a ejecutar `openmodem protect`.')
+		return
+	}
+	if use_proxy || report.causal_matrix.transparent_proxy_suspected {
+		mode := if report.causal_matrix.transparent_proxy_suspected { 'doh' } else { 'auto' }
+		listen := vcli.flag_value_nonempty(args, '--listen', '127.0.0.1:5353')
+		max_req := vcli.flag_int(args, '--max-requests', 0)
+		println('[AUTO] Activando proxy DNS cifrado (${mode}) para evadir restricciones del módem/ISP sin contraseñas...')
+		_ = modem.run_local_dns_proxy(listen, prof, mode, max_req, timeout_ms, as_json)!
+		return
+	}
+	plan := modem.build_local_dns_plan(prof, vcli.flag_value(args, '--iface', ''), '')
+	if do_apply {
+		results := modem.apply_local_dns_plan(plan)
+		if as_json {
+			println(json2.encode(results, prettify: true))
+			return
+		}
+		for r in results {
+			println('exit=${r.exit_code} cmd=${r.command}')
+		}
+		after := modem.audit_dns(prof, none, timeout_ms)
+		println('Verificación post-aplicación: ${after.causal_matrix.verdict} (fuga IPv6=${after.ipv6_leak_detected})')
+		return
+	}
+	if as_json {
+		println(json2.encode(plan, prettify: true))
+		return
+	}
+	println('=== OpenModem Protect (Modo 1-paso sin contraseña ni soporte ISP) ===')
+	println('Estado actual   : ${report.causal_matrix.verdict} | DoH OK: ${report.doh_direct_ok} | Portal cautivo: ${report.captive_portal.state}')
+	println('Transporte ópt. : ${report.recommended_transport.selected_kind} -> ${report.recommended_transport.endpoint}')
+	println('Acción recomendada inmediata (0 contraseñas, cierra fuga IPv6):')
+	println('  Opción A (SO dual-stack): openmodem protect --apply')
+	println('  Opción B (Proxy DoH)    : openmodem protect --proxy --listen 127.0.0.1:5353')
+	println('  Reversión instantánea   : ${plan.rollback_commands.join('; ')}')
+}
+
+fn cmd_proxy(args []string, as_json bool) ! {
+	prof := resolve_profile_from_flags(args)!
+	listen := vcli.flag_value_nonempty(args, '--listen', '127.0.0.1:5353')
+	mode := vcli.flag_value_nonempty(args, '--mode', 'auto')
+	max_req := vcli.flag_int(args, '--max-requests', 0)
+	timeout_ms := vcli.flag_int(args, '--timeout-ms', 3500)
+	stats := modem.run_local_dns_proxy(listen, prof, mode, max_req, timeout_ms, as_json)!
+	if as_json {
+		println(json2.encode(stats, prettify: true))
+	} else {
+		println('Proxy cerrado: atendidas=${stats.requests_handled} cache_hits=${stats.cache_hits} cache_misses=${stats.cache_misses}')
+	}
+}
+
 fn main() {
 	args := if os.args.len > 1 { os.args[1..] } else { []string{} }
 	cmd := vcli.command_or(args, 'help').to_lower()
@@ -326,8 +402,20 @@ fn main() {
 		'drivers' {
 			cmd_drivers(as_json)
 		}
+		'protect' {
+			cmd_protect(args, as_json) or {
+				eprintln('error: ${err.msg()}')
+				exit(1)
+			}
+		}
 		'check', 'verify' {
 			cmd_check(args, as_json) or {
+				eprintln('error: ${err.msg()}')
+				exit(1)
+			}
+		}
+		'proxy' {
+			cmd_proxy(args, as_json) or {
 				eprintln('error: ${err.msg()}')
 				exit(1)
 			}
