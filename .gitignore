@@ -6,7 +6,7 @@
 *.pdb
 *.ilk
 *.tmp
-openmodem
+/openmodem
 vtmp*/
 .vcache/
 zz_vmerged_*_test.v
