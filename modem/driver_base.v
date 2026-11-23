@@ -87,8 +87,18 @@ pub fn list_drivers() []DriverInfo {
 		},
 		DriverInfo{
 			id:               'openwrt_luci'
-			display_name:     'OpenWrt / LuCI (JSON-RPC)'
+			display_name:     'OpenWrt / LuCI (JSON-RPC + Anti-Bypass DNS)'
 			supported_models: ['OpenWrt 21.02+', 'OpenWrt 22.03+', 'OpenWrt 23.05+', 'OpenWrt 24.10+']
+		},
+		DriverInfo{
+			id:               'huawei_ont'
+			display_name:     'Huawei ONT (HG8245 / EG8145 / HG8012H)'
+			supported_models: ['HG8245H', 'EG8145V5', 'HG8012H', 'Huawei Dopra/VRP']
+		},
+		DriverInfo{
+			id:               'zte_ont'
+			display_name:     'ZTE ONT (F670L / F680)'
+			supported_models: ['F670L', 'F680', 'ZTE getpage.gch']
 		},
 	]
 }
@@ -102,8 +112,14 @@ pub fn create_driver(driver_id string, gateway string, scheme string, timeout_ms
 		'openwrt_luci' {
 			ModemDriver(new_openwrt_luci_driver(gateway, scheme, timeout_ms))
 		}
+		'huawei_ont' {
+			ModemDriver(new_huawei_ont_driver(gateway, scheme, timeout_ms))
+		}
+		'zte_ont' {
+			ModemDriver(new_zte_ont_driver(gateway, scheme, timeout_ms))
+		}
 		else {
-			error("Driver '${driver_id}' no registrado. Disponibles: sagemcom_rdkb, openwrt_luci")
+			error("Driver '${driver_id}' no registrado. Disponibles: sagemcom_rdkb, openwrt_luci, huawei_ont, zte_ont")
 		}
 	}
 }

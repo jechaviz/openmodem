@@ -54,14 +54,25 @@ También puedes pasar servidores personalizados con `--dns4 <IP> --dns6 <IP>`.
 Requiere **V 0.5+** y las librerías locales de `v_projects\lib` accesibles vía `~/.vmodules` (o `VMODULES`).
 
 ```sh
-# 1. Auditar tu red actual (DNS IPv4/IPv6, DoH cifrado, portal cautivo, fuga IPv6 y relay del módem)
-v run ./cmd/openmodem check
+# 1. Modo 1-paso sin contraseña ni llamadas al ISP (audita, cierra fuga IPv6 o activa proxy DoH)
+v run ./cmd/openmodem protect
 
-# 2. Proxy DNS local sin contraseña del módem ni llamadas al ISP (DoH/UDP53 adaptativo + caché en memoria)
+# 2. Proteger TODA la casa (iPhones, Androids, Smart TVs) en 15 segundos vía servidor LAN
+v run ./cmd/openmodem serve-kit --listen 0.0.0.0:8080
+
+# 3. Generar kit offline (.mobileconfig Apple DoH, política Chrome/Edge DoH, scripts Windows)
+v run ./cmd/openmodem bundle --out family_kit
+
+# 4. Proxy DNS local sin contraseña del módem (DoH/UDP53 adaptativo + caché en memoria)
 v run ./cmd/openmodem proxy --listen 127.0.0.1:5353 --mode auto
 
-# 3. Detectar y clasificar tu módem automáticamente (pasivo, sin credenciales)
+# 5. Auditar red actual (IPv4/IPv6, DoH cifrado, portal cautivo, fuga IPv6 y relay del módem)
+v run ./cmd/openmodem check
+
+# 6. Detectar módem (HTTP + UPnP/SSDP + Bayes/EIG) e inspeccionar firmware/respaldos in-memory
 v run ./cmd/openmodem discover
+v run ./cmd/openmodem ssdp
+v run ./cmd/openmodem firmware scan mi_respaldo_o_firmware.bin
 
 # 3. Inspeccionar campos DNS editables tras autenticar (contraseña por env o prompt interactivo)
 $env:OPENMODEM_PASSWORD = "<tu_password>"

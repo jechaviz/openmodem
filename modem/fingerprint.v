@@ -26,6 +26,7 @@ pub mut:
 	probed_paths            []string
 	scope_plan_summary      string
 	lang_js_pages           []string
+	upnp_devices            []UpnpDeviceInfo
 	error_msg               string
 }
 
@@ -169,6 +170,13 @@ pub fn probe_gateway(gateway string, mac string, timeout_ms int) ProbeResult {
 					&& lb.contains('Primary DNS Server (IPv6):')
 				pr.has_backup_restore_ui = lb.contains('backup_restore_php')
 				pr.lang_js_pages = extract_regex_group1(lb, r'\s([a-zA-Z0-9_]+_php):')
+			}
+		}
+		ssdp := discover_upnp_igd(gateway, 1200)
+		if ssdp.devices.len > 0 {
+			pr.upnp_devices = ssdp.devices
+			if pr.detected_model_token == '' && ssdp.devices[0].model_name != '' {
+				pr.detected_model_token = ssdp.devices[0].model_name
 			}
 		}
 		return pr

@@ -75,7 +75,7 @@ pub fn modem_hypotheses() []BayesianHypothesis {
 				'huawei_randcount': 3.8
 				'oui_huawei':       2.4
 			}
-			supported:        false
+			supported:        true
 			research_hint:    'Referencias: logon84/Hacking_Huawei_HG8012H_ONT, Hack GPON, SapitoSucio/Telmex-nt.'
 		},
 		BayesianHypothesis{
@@ -88,7 +88,7 @@ pub fn modem_hypotheses() []BayesianHypothesis {
 				'zte_getpage': 3.8
 				'oui_zte':     2.4
 			}
-			supported:        false
+			supported:        true
 			research_hint:    'Referencia de respaldos: mkst/zte-config-utility.'
 		},
 		BayesianHypothesis{

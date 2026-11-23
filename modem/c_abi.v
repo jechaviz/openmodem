@@ -16,7 +16,7 @@ fn alloc_c_string(s string) &char {
 
 @[export: 'openmodem_version']
 pub fn c_openmodem_version() &char {
-	return c'0.2.0'
+	return c'0.3.0'
 }
 
 @[export: 'openmodem_free_string']

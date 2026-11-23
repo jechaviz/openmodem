@@ -141,7 +141,7 @@ fn test_dns_cache_txid_rewrite_and_expiry() {
 
 fn test_c_abi_guards() {
 	ver := unsafe { cstring_to_vstring(c_openmodem_version()) }
-	assert ver == '0.2.0'
+	assert ver == '0.3.0'
 	mut out := []u8{len: 64}
 	bad := c_openmodem_process_ip_packet(unsafe { nil }, 0, out.data, out.len, 0, 1000)
 	assert bad == -1

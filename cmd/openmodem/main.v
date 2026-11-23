@@ -6,26 +6,26 @@ import os
 import vcli
 
 fn print_help() {
-	println('OpenModem 0.2.0 — Automatización y auditoría DNS familiar (OpenDNS FamilyShield) en Vlang')
+	println('OpenModem 0.3.0 — Protección DNS familiar universal (OpenDNS FamilyShield) + Forense de Firmware en Vlang')
 	println('')
 	println('Uso:')
 	println('  openmodem <comando> [opciones]')
 	println('')
 	println('Comandos:')
-	println('  profiles                                Lista perfiles DNS (default: opendns-familyshield)')
-	println('  drivers                                 Lista drivers de módem registrados')
 	println('  protect [--apply] [--proxy]             Modo 1-paso a prueba de fallos (sin contraseña ni soporte ISP)')
-	println('  check [--profile ID] [--json]           Auditoría causal DNS dual-stack, DoH, portal cautivo y fuga IPv6')
+	println('  bundle [--out DIR] [--profile ID]       Genera kit universal (.mobileconfig iOS/Mac, Chrome/Edge DoH, scripts)')
+	println('  serve-kit [--listen 0.0.0.0:8080]       Servidor LAN 1-toque para proteger iPhones/Androids/TVs en casa')
 	println('  proxy [--listen IP:PORT] [--mode auto]  Proxy DNS local (DoH/UDP53 + caché) sin contraseña del módem')
-	println('  discover [--gateway IP] [--json]        Detecta y clasifica el módem (Bayes + EIG)')
+	println('  check [--profile ID] [--json]           Auditoría causal DNS dual-stack, DoH, portal cautivo y fuga IPv6')
+	println('  discover [--gateway IP] [--json]        Detecta y clasifica el módem (HTTP + UPnP/SSDP + Bayes/EIG)')
+	println('  ssdp [--gateway IP] [--json]            Descubrimiento pasivo UPnP IGD (rootDesc.xml)')
+	println('  firmware scan <archivo> [--json]        Forense in-memory (uImage, SquashFS, Broadcom, ELF, CUSUM, TR-181)')
 	println('  inspect [--gateway IP] [--driver ID]    Inspecciona DNS y editabilidad tras autenticar')
 	println('  apply [--profile ID] [--apply]          Simula (--dry-run default) o aplica DNS en el módem')
 	println('  local-dns [--iface NAME] [--apply]      Planifica o aplica FamilyShield en el SO local')
 	println('  recon capture [--out FILE] [--json]     Captura LeanREA pasiva + blueprint de protocolo')
 	println('  recon diff-backup <A> <B> [--json]      Analiza diferencias de 2 respaldos (entropía/CRC/avalancha)')
-	println('')
-	println('Credenciales para inspect/apply:')
-	println('  --user <usuario> (default: admin) | contraseña vía OPENMODEM_PASSWORD o entrada interactiva')
+	println('  profiles | drivers                      Lista perfiles DNS o drivers registrados')
 }
 
 fn resolve_profile_from_flags(args []string) !modem.DnsProfile {
@@ -385,6 +385,79 @@ fn cmd_proxy(args []string, as_json bool) ! {
 	}
 }
 
+fn cmd_bundle(args []string, as_json bool) ! {
+	prof := resolve_profile_from_flags(args)!
+	out_dir := vcli.flag_value_nonempty(args, '--out', 'family_kit')
+	rec := modem.write_household_bundle(prof, out_dir)!
+	if as_json {
+		println(json2.encode(rec, prettify: true))
+		return
+	}
+	println('=== OpenModem Household Kit generado en ${rec.out_dir} ===')
+	for f in rec.files {
+		println('  + ${f}')
+	}
+}
+
+fn cmd_serve_kit(args []string) ! {
+	prof := resolve_profile_from_flags(args)!
+	listen := vcli.flag_value_nonempty(args, '--listen', '0.0.0.0:8080')
+	max_hits := vcli.flag_int(args, '--max-hits', 0)
+	_ = modem.serve_household_kit(listen, prof, max_hits, false)!
+}
+
+fn cmd_ssdp(args []string, as_json bool) ! {
+	snap := modem.discover_network()
+	gw := vcli.flag_value_nonempty(args, '--gateway', snap.gateway_ipv4)
+	tm := vcli.flag_int(args, '--timeout-ms', 1800)
+	rep := modem.discover_upnp_igd(gw, tm)
+	if as_json {
+		println(json2.encode(rep, prettify: true))
+		return
+	}
+	println('=== OpenModem SSDP / UPnP IGD (${rep.gateway}) ===')
+	println('Respuestas crudas: ${rep.raw_hits} | Dispositivos: ${rep.devices.len} (${rep.elapsed_ms} ms)')
+	for dev in rep.devices {
+		println('  - ${dev.manufacturer} ${dev.model_name} ${dev.model_number} (${dev.location})')
+		println('    Server: ${dev.server} | Servicios: ${dev.services.len}')
+	}
+}
+
+fn cmd_firmware(args []string, as_json bool) ! {
+	sub := vcli.arg_or(args, 1, '')
+	if sub != 'scan' {
+		return error('Uso: openmodem firmware scan <archivo> [--json]')
+	}
+	pos := vcli.positional_args_after_flags(args, 2, ['--json'])
+	if pos.len < 1 {
+		return error('Especifica el archivo de firmware o respaldo a analizar.')
+	}
+	rep := modem.analyze_firmware_file(pos[0])!
+	if as_json {
+		println(json2.encode(rep, prettify: true))
+		return
+	}
+	println('=== OpenModem Firmware Forensics (${rep.path}) ===')
+	println('Tamaño: ${rep.size_bytes}B | Entropía global: ${rep.overall_entropy} bits/B | zlib inflados: ${rep.zlib_decompressed}')
+	if rep.platform_hints.len > 0 {
+		println('Plataforma : ${rep.platform_hints.join(', ')}')
+	}
+	println('Contenedores (${rep.containers.len}):')
+	for c in rep.containers {
+		println('  ${c.offset_hex} [${c.kind}] ${c.details}')
+	}
+	println('Segmentos CUSUM (${rep.entropy_segments.len}):')
+	for s in rep.entropy_segments {
+		println('  ${s.start_hex}..${s.end_hex} (${s.length}B) H=${s.mean_entropy} [${s.classification}]')
+	}
+	if rep.dns_model_keys.len > 0 {
+		println('Claves DNS/TR-181 detectadas: ${rep.dns_model_keys.join(', ')}')
+	}
+	for n in rep.notes {
+		println('  * ${n}')
+	}
+}
+
 fn main() {
 	args := if os.args.len > 1 { os.args[1..] } else { []string{} }
 	cmd := vcli.command_or(args, 'help').to_lower()
@@ -404,6 +477,30 @@ fn main() {
 		}
 		'protect' {
 			cmd_protect(args, as_json) or {
+				eprintln('error: ${err.msg()}')
+				exit(1)
+			}
+		}
+		'bundle' {
+			cmd_bundle(args, as_json) or {
+				eprintln('error: ${err.msg()}')
+				exit(1)
+			}
+		}
+		'serve-kit' {
+			cmd_serve_kit(args) or {
+				eprintln('error: ${err.msg()}')
+				exit(1)
+			}
+		}
+		'ssdp' {
+			cmd_ssdp(args, as_json) or {
+				eprintln('error: ${err.msg()}')
+				exit(1)
+			}
+		}
+		'firmware' {
+			cmd_firmware(args, as_json) or {
 				eprintln('error: ${err.msg()}')
 				exit(1)
 			}

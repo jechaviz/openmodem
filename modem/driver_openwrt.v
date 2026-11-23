@@ -109,6 +109,19 @@ pub fn (mut d OpenWrtLuciDriver) apply_dns(profile DnsProfile, dry_run bool) !Dn
 				'dns_v6':  v6_list
 			}
 		},
+		PlannedRequest{
+			page:        'uci:firewall.openmodem_dns_redirect'
+			method:      'POST'
+			url:         '${d.base_url}/cgi-bin/luci/rpc/uci'
+			path:        'uci'
+			config_info: {
+				'name':      'OpenModem-Force-FamilyShield-DNS'
+				'src':       'lan'
+				'src_dport': '53'
+				'target':    'DNAT'
+				'dest_port': '53'
+			}
+		},
 	]
 	if dry_run {
 		return DnsApplyResult{
