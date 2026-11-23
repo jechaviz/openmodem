@@ -1,0 +1,24 @@
+# Compilados y temporales V (política 0 temporales)
+*.exe
+*.out
+*.o
+*.obj
+*.pdb
+*.ilk
+*.tmp
+openmodem
+vtmp*/
+.vcache/
+zz_vmerged_*_test.v
+
+# Capturas locales, credenciales y respaldos de módem (NUNCA subir al repo)
+.env
+*.env
+recon_output/
+backups/
+*.cfg
+*.bin
+*.bak
+*.har
+*.pcap
+*.pcapng
