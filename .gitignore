@@ -22,3 +22,5 @@ backups/
 *.har
 *.pcap
 *.pcapng
+
+*.exe.manifest
